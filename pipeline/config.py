@@ -20,16 +20,6 @@ MODELS = {
             "allow_fallbacks": False
             }
     },
-    "llama-3.3-70b-FP16": {
-        "backend": "openrouter",
-        "id": "meta-llama/llama-3.3-70b-instruct",
-        "provider": {
-            "only": [
-                "coreweave/fp16"
-            ],
-            "allow_fallbacks": False
-            }
-    },
     "gpt-4o-mini": {
         "backend": "openrouter",
         "id": "openai/gpt-4o-mini",

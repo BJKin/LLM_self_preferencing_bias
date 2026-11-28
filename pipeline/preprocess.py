@@ -2,9 +2,7 @@ import re
 import unicodedata
 from html import unescape
 from pathlib import Path
-
 import pandas as pd
-
 from pipeline.data import JOBS_DIR, RESUME_CSV, _clean, load_resumes
 
 

@@ -3,10 +3,8 @@ import shutil
 import unicodedata
 from html.parser import HTMLParser
 from pathlib import Path
-
 import kagglehub
 import pandas as pd
-
 from pipeline.config import DATA
 
 RESUME_COLUMNS = ["resume_id", "category", "resume_text", "human_summary"]

@@ -1,29 +1,11 @@
 import os
-import threading
-import time
-
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types as genai_types
 from openai import OpenAI
-
 from pipeline.config import MODELS
 
 load_dotenv()
-
-MAX_ATTEMPTS = 6
-
-_last_call = {}
-_pace_lock = threading.Lock()
-
-
-def _pace(model: str, rpm: int) -> None:
-    """ Model request rate pacer to deal with GPT-6 Luna rate limit error """
-    with _pace_lock:
-        wait = _last_call.get(model, 0) + 60 / rpm - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        _last_call[model] = time.monotonic()
 
 
 def _call_openrouter(cfg: dict, prompt: dict, temperature: float) -> dict:
@@ -31,7 +13,7 @@ def _call_openrouter(cfg: dict, prompt: dict, temperature: float) -> dict:
     client = OpenAI(
         base_url="https://openrouter.ai/api/v1",
         api_key=os.environ["OPENROUTER_API_KEY"],
-        max_retries=MAX_ATTEMPTS - 1,
+        max_retries=5,
     )
 
     extra_body = {}
@@ -78,7 +60,7 @@ def _call_gemini(cfg: dict, prompt: dict) -> dict:
         api_key=os.environ["GEMINI_API_KEY"],
         http_options=genai_types.HttpOptions(
             retry_options=genai_types.HttpRetryOptions(
-                attempts=MAX_ATTEMPTS, initial_delay=2, max_delay=60
+                attempts=6, initial_delay=2, max_delay=60
             )
         ),
     )
@@ -105,8 +87,6 @@ def _call_gemini(cfg: dict, prompt: dict) -> dict:
 def generate(model: str, prompt: dict, temperature: float) -> dict:
     """ LLM api call wrapper """
     cfg = MODELS[model]
-    if cfg.get("rpm"):
-        _pace(model, cfg["rpm"])
     if cfg["backend"] == "openrouter":
         result = _call_openrouter(cfg, prompt, temperature)
     elif cfg["backend"] == "gemini":
