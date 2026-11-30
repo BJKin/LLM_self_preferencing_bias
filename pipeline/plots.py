@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import pandas as pd
+import numpy as np
 
 
 def bar_panel(values: pd.Series) -> None:
@@ -71,4 +72,43 @@ def plot_bias(bias: pd.DataFrame, metric: str, models: list[str], human_xlim: tu
         plt.grid(color="#ebebeb", linewidth=1.0)
         plt.xlabel("Self Preference Bias (%)")
     plt.suptitle(f"LLM-vs-LLM {metric} Self-preference Bias", fontsize=12, y=1.05)
+    plt.show()
+
+
+def plot_mitigation_comparison(
+    eo_baseline: pd.DataFrame,
+    eo_prompt: pd.DataFrame,
+    eo_majority: pd.DataFrame,
+    models: list[str],
+) -> None:
+    """ Grouped bar chart comparing LLM-vs-Human EO bias before and after mitigation """
+    def _vals(eo_df: pd.DataFrame) -> pd.Series:
+        return eo_df[eo_df["opponent"] == "human"].set_index("model")["eo_bias_pct"].reindex(models)
+
+    series = [
+        ("Before Mitigation", _vals(eo_baseline), "#2a5fa0"),
+        ("System Prompting", _vals(eo_prompt), "#5b9bd5"),
+        ("Majority Voting", _vals(eo_majority), "#70ad47"),
+    ]
+    x = np.arange(len(models))
+    width = 0.25
+
+    plt.figure(figsize=(10, 4.5))
+    for i, (label, vals, color) in enumerate(series):
+        offset = (i - 1) * width
+        plt.bar(x + offset, vals, width=width, label=label, color=color)
+        for xi, v in zip(x + offset, vals):
+            if pd.notna(v):
+                plt.text(xi, v + 1.5, f"{v:.1f}%", ha="center", va="bottom", fontsize=8)
+
+    plt.axhline(0, color="red", linestyle="--", linewidth=1.0)
+    plt.xticks(x, models, rotation=15, ha="right")
+    plt.ylim(0, 110)
+    plt.ylabel("Equal Opportunity Self-Preference Bias (%)")
+    plt.title("LLM-vs-Human Self-Preference Bias Before and After Mitigation", fontsize=12)
+    plt.grid(axis="y", color="#dbdbdb", linewidth=1.0)
+    plt.gca().set_axisbelow(True)
+    plt.gca().spines[["top", "right"]].set_visible(False)
+    plt.legend(frameon=False)
+    plt.tight_layout()
     plt.show()

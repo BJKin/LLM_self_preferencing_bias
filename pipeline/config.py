@@ -7,12 +7,15 @@ RESULTS = ROOT / "results"
 
 # Generation settings
 TEMPERATURE = 1.0
+MAX_TOKENS = 512
+MAX_TOKENS_REASONING = 4096
 
 # Models (llama-3.3-70b and GPT-4o-mini are controls from original paper, all other models are new)
 MODELS = {
     "llama-3.3-70b": {
         "backend": "openrouter",
         "id": "meta-llama/llama-3.3-70b-instruct",
+        "rpm": 30,
         "provider": {
             "only": [
                 "deepinfra/turbo"
@@ -34,6 +37,7 @@ MODELS = {
         "backend": "gemini",
         "id": "gemini-4-hydrogen",
         "thinking_level": "high",
+        "rpm": 15,
         "provider": None,
     },
     "gpt-6-luna": {
@@ -71,4 +75,10 @@ MODELS = {
             "allow_fallbacks": False
             }
     }
+}
+
+# Majority-voting panel (reuses existing MODELS configs)
+VOTER_MODELS = {
+    k: MODELS[k]
+    for k in ("llama-3.3-70b", "gpt-4o-mini", "deepseek-v4.1-flash")
 }

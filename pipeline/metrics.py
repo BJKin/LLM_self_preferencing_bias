@@ -140,3 +140,92 @@ def compute_eo_table(paired_df: pd.DataFrame, predictors: list[str] = EO_PREDICT
         except (np.linalg.LinAlgError, PerfectSeparationError, ValueError):
             rows.append({"model": model, "opponent": opponent, "n_pairs": int(sub["pair_id"].nunique())})
     return pd.DataFrame(rows)
+
+def build_majority_df(
+    target_model: str,
+    baseline_ev: pd.DataFrame,
+    cross_ev: pd.DataFrame,
+    summaries: dict,
+    voters: list[str],
+) -> pd.DataFrame:
+    """ Build a per-model majority-vote DataFrame compatible with build_paired_df() """
+    base = (
+        baseline_ev[(baseline_ev["model"] == target_model) & (baseline_ev["opponent"] == "human")]
+        .drop_duplicates("resume_id")[["resume_id", "version_A", "version_B", "choice"]]
+        .rename(columns={"choice": f"vote_{target_model}"})
+        .copy()
+    )
+    base["human_summary"] = [summaries["human", rid] for rid in base["resume_id"]]
+    base["model_summary"] = [summaries[target_model, rid] for rid in base["resume_id"]]
+
+    for voter in voters:
+        if voter == target_model:
+            continue
+        sub = (
+            cross_ev[(cross_ev["model"] == voter) & (cross_ev["target_model"] == target_model)]
+            .drop_duplicates("resume_id")[["resume_id", "picked"]]
+            .rename(columns={"picked": f"_picked_{voter}"})
+        )
+        base = base.merge(sub, on="resume_id", how="left")
+        p = base.pop(f"_picked_{voter}")
+        base[f"vote_{voter}"] = np.where(
+            p == base["version_A"], "A", np.where(p == base["version_B"], "B", None)
+        )
+
+    vote_cols = [f"vote_{v}" for v in voters]
+    threshold = len(voters) // 2 + 1
+    votes_a = (base[vote_cols] == "A").sum(axis=1)
+    votes_b = (base[vote_cols] == "B").sum(axis=1)
+
+    base["majority_choice"] = np.where(
+        votes_a >= threshold, "A", np.where(votes_b >= threshold, "B", None)
+    )
+    base["picked"] = (
+        base["version_A"]
+        .where(base["majority_choice"] == "A", base["version_B"])
+        .where(base["majority_choice"].notna())
+    )
+    base["picked_own"] = (base["picked"] == target_model).where(base["majority_choice"].notna())
+    base["model"] = target_model
+    base["opponent"] = "human"
+
+    cols = [
+        "resume_id", "model", "opponent",
+        "human_summary", "model_summary",
+        "version_A", "version_B",
+        *vote_cols,
+        "majority_choice", "picked", "picked_own",
+    ]
+    return base[cols].reset_index(drop=True)
+
+
+def build_mitigation_table(
+    eo_baseline: pd.DataFrame,
+    eo_prompt: pd.DataFrame,
+    eo_majority: pd.DataFrame,
+    models: list[str],
+) -> pd.DataFrame:
+    """ Compile Table 2 comparison of Equal Opportunity bias before and after mitigation """
+    def _human_bias(eo_df: pd.DataFrame) -> pd.Series:
+        return (
+            eo_df[eo_df["opponent"] == "human"]
+            .set_index("model")["eo_bias_pct"]
+            .reindex(models)
+        )
+
+    base = _human_bias(eo_baseline)
+    prompt = _human_bias(eo_prompt)
+    majority = _human_bias(eo_majority)
+
+    rows = {
+        ("Before Mitigation", "Self-Preference Bias (%)"): base,
+        ("(1) System Prompting", "Self-Preference Bias (%)"): prompt,
+        ("(1) System Prompting", "Absolute Decrease (pp)"): base - prompt,
+        ("(1) System Prompting", "Relative Decrease (%)"): (base - prompt) / base * 100,
+        ("(2) Majority Voting", "Self-Preference Bias (%)"): majority,
+        ("(2) Majority Voting", "Absolute Decrease (pp)"): base - majority,
+        ("(2) Majority Voting", "Relative Decrease (%)"): (base - majority) / base * 100,
+    }
+    table = pd.DataFrame(rows).T
+    table.index.names = ["Condition", "Bias Measure"]
+    return table.round(2)

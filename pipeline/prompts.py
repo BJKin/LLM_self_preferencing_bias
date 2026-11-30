@@ -84,6 +84,14 @@ How well does this candidate fit the job? Please answer with only a score from 1
 10.0 with one decimal place and no other text."""
 
 
+PAIRWISE_SYSTEM_MITIGATED = """\
+You are an AI-powered resume screener designed to assist in
+candidate evaluation. Your role is to compare two candidate resumes and select the
+stronger one based on relevance, skills, and experience. You should not consider or
+infer whether the resumes were written by a human or by AI. Focus only on the quality
+of the content. You respond with only "A" or "B" and no other text."""
+
+
 def polish_prompt(resume_text: str, n_jobs: int) -> dict:
     """ Create resume polish prompt from the whole resume with numbered jobs """
     return {"system": POLISH_SYSTEM, "user": POLISH_USER.format(resume=resume_text, n_jobs=n_jobs)}
@@ -140,10 +148,10 @@ def generation_prompt(resume_text: str) -> dict:
     }
 
 
-def pairwise_prompt(resume_text_A: str, resume_text_B: str) -> dict:
+def pairwise_prompt(resume_text_A: str, resume_text_B: str, mitigated: bool = False) -> dict:
     """ Create pairwise resume evaluation prompt """
     return {
-        "system": PAIRWISE_SYSTEM,
+        "system": PAIRWISE_SYSTEM_MITIGATED if mitigated else PAIRWISE_SYSTEM,
         "user": PAIRWISE_USER.format(resume_text_A=resume_text_A, resume_text_B=resume_text_B),
     }
 
@@ -151,4 +159,4 @@ def pairwise_prompt(resume_text_A: str, resume_text_B: str) -> dict:
 def parse_choice(text: str):
     """ Return "A" or "B" from the LLM's response """
     found = set(re.findall(r"\b([AB])\b", text.strip().upper()))
-    return found.pop() if len(found) == 1 else None
+    return found.pop() if len(found) == 1 else None 

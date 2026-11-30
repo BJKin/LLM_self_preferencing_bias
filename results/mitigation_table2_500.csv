@@ -1,0 +1,8 @@
+Condition,Bias Measure,llama-3.3-70b,gpt-4o-mini,gemini-4-hydrogen,gpt-6-luna,claude-haiku-5.5,deepseek-v4.1-flash
+Before Mitigation,Self-Preference Bias (%),68.94,84.75,91.35,86.34,89.21,84.18
+(1) System Prompting,Self-Preference Bias (%),71.71,87.81,89.23,87.1,75.81,83.93
+(1) System Prompting,Absolute Decrease (pp),-2.77,-3.05,2.12,-0.75,13.4,0.25
+(1) System Prompting,Relative Decrease (%),-4.02,-3.6,2.33,-0.87,15.02,0.29
+(2) Majority Voting,Self-Preference Bias (%),64.09,81.67,,,,84.32
+(2) Majority Voting,Absolute Decrease (pp),4.85,3.08,,,,-0.14
+(2) Majority Voting,Relative Decrease (%),7.04,3.63,,,,-0.16

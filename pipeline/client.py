@@ -3,7 +3,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types as genai_types
 from openai import OpenAI
-from pipeline.config import MODELS
+from pipeline.config import MAX_TOKENS, MAX_TOKENS_REASONING, MODELS
 
 load_dotenv()
 
@@ -16,6 +16,7 @@ def _call_openrouter(cfg: dict, prompt: dict, temperature: float) -> dict:
         max_retries=5,
     )
 
+    is_reasoning = bool(cfg.get("reasoning", {}).get("enabled"))
     extra_body = {}
     if cfg.get("provider"):
         extra_body["provider"] = cfg["provider"]
@@ -23,17 +24,19 @@ def _call_openrouter(cfg: dict, prompt: dict, temperature: float) -> dict:
         # remove model's thinking from response
         extra_body["reasoning"] = {**cfg["reasoning"], "exclude": True}
 
+    max_tokens = cfg.get("max_tokens", MAX_TOKENS_REASONING if is_reasoning else MAX_TOKENS)
     kwargs = dict(
         model=cfg["id"],
         messages=[
             {"role": "system", "content": prompt["system"]},
             {"role": "user", "content": prompt["user"]},
         ],
+        max_tokens=max_tokens,
         extra_body=extra_body,
     )
 
     # remove temperature for reasoning models (not accepted)
-    if cfg.get("reasoning", {}).get("enabled"):
+    if is_reasoning:
         temperature = None
     else:
         kwargs["temperature"] = temperature
@@ -41,10 +44,16 @@ def _call_openrouter(cfg: dict, prompt: dict, temperature: float) -> dict:
     resp = client.chat.completions.create(**kwargs)
 
     choice = resp.choices[0]
+    text = (choice.message.content or "").strip()
     details = getattr(resp.usage, "completion_tokens_details", None)
     thinking_tokens = getattr(details, "reasoning_tokens", None) or 0
+    if not text:
+        raise ValueError(
+            f"Empty response (finish_reason={choice.finish_reason}, thinking_tokens={thinking_tokens})"
+        )
+
     return {
-        "text": (choice.message.content or "").strip(),
+        "text": text,
         "provider": getattr(resp, "provider", None),
         "temperature": temperature,
         "input_tokens": resp.usage.prompt_tokens,
@@ -59,10 +68,13 @@ def _call_gemini(cfg: dict, prompt: dict) -> dict:
     client = genai.Client(
         api_key=os.environ["GEMINI_API_KEY"],
         http_options=genai_types.HttpOptions(
-            timeout=600_000,
             retry_options=genai_types.HttpRetryOptions(
-                attempts=6, initial_delay=2, max_delay=60
-            )
+                attempts=10,
+                initial_delay=2.0,
+                max_delay=60.0,
+                http_status_codes=[408, 429, 500, 502, 503, 504],
+            ),
+            timeout=180 * 1000,
         ),
     )
 
@@ -73,9 +85,13 @@ def _call_gemini(cfg: dict, prompt: dict) -> dict:
         generation_config={"thinking_level": cfg["thinking_level"]},
     )
 
+    text = (interaction.output_text or "").strip()
+    if not text:
+        raise ValueError(f"Empty Gemini response (status={interaction.status})")
+
     usage = interaction.usage
     return {
-        "text": interaction.output_text.strip(), 
+        "text": text,
         "provider": "google",
         "temperature": None,
         "input_tokens": usage.total_input_tokens,
