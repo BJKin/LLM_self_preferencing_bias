@@ -10,6 +10,7 @@ __pycache__/
 
 # Raw data
 *.csv
+!results/*.csv
 *.zip
 *.pdf
 .complete/

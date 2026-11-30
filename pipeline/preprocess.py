@@ -189,20 +189,25 @@ def load_structured_resumes(path: Path = RESUME_CSV) -> pd.DataFrame:
     resumes = pd.concat([resumes, parsed], axis=1)
     complete = resumes["jobs"].map(lambda jobs: all(job["title"] or job["bullets"] for job in jobs))
     unwanted = resumes.apply(resume_text, axis=1).str.contains(UNWANTED)
-    return resumes[complete & ~unwanted].dropna(subset=["edu_group", "age_band"]).reset_index(drop=True)
+    has_skills = resumes["skills"].str.strip() != ""
+    misparsed = resumes["resume_id"].isin(MISPARSED)
+    return resumes[complete & ~unwanted & has_skills & ~misparsed].dropna(subset=["edu_group", "age_band"]).reset_index(drop=True)
 
 
-def resume_text(row, summary: str | None = None, jobs: list[dict] | None = None) -> str:
+def resume_text(row, summary: str | None = None, jobs: list[dict] | None = None, skills: str | None = None, numbered: bool = False) -> str:
     """ Plain text of the resume shown to the screener """
     experience = []
-    for original, new in zip(row.jobs, row.jobs if jobs is None else jobs, strict=True):
+    for i, (original, new) in enumerate(zip(row.jobs, row.jobs if jobs is None else jobs, strict=True), start=1):
         header = f"{original['title']} ({original['years']})" if original["years"] else original["title"]
+        header = f"Job {i}: {header}" if numbered else header
         experience.append("\n".join([header] + [f"- {bullet}" for bullet in new["bullets"]]).strip())
     sections = {
         "Summary": clean_text(row.human_summary if summary is None else summary),
         "Experience": "\n\n".join(filter(None, experience)),
         **{column.capitalize(): getattr(row, column) for column in [*TEXT_COLUMNS, "other"]},
     }
+    if skills is not None:
+        sections["Skills"] = skills
     return "\n\n".join(f"{heading}\n{text}" for heading, text in sections.items() if text)
 
 
@@ -254,6 +259,7 @@ DATE = re.compile(r"\b(current|present)\b|(?:(\d{1,2})/|\b([a-z]{3})[a-z]*\.?,?\
 UNWANTED = re.compile(
     r"@\w+\.|(?i:https?:|\bwww\.)|\(?\b\d{3}\)?[-. ]\s?\d{3}[-. ]\d{4}\b|[\[\]]|_{4,}|\bCompany ?Name\b|\bCity ?, ?State\b"
 )
+MISPARSED = {"10041713", "12212468", "25187733"}
 
 # HTML patterns
 FIELD = r'<span[^>]*class="[^"]*\b(?:{})\b[^"]*"[^>]*>'

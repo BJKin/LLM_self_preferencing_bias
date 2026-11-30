@@ -59,6 +59,7 @@ def _call_gemini(cfg: dict, prompt: dict) -> dict:
     client = genai.Client(
         api_key=os.environ["GEMINI_API_KEY"],
         http_options=genai_types.HttpOptions(
+            timeout=600_000,
             retry_options=genai_types.HttpRetryOptions(
                 attempts=6, initial_delay=2, max_delay=60
             )

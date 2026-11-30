@@ -1,6 +1,7 @@
 import random
 import pandas as pd
-from pipeline import prompts
+from pipeline import preprocess, prompts
+from pipeline.config import MODELS
 
 LISTINGS = {
     "ENGINEERING": ("professional", [
@@ -73,18 +74,21 @@ def assign_applicants(resumes: pd.DataFrame, selected: pd.DataFrame, seed: int =
     return applicants.merge(labels, on="resume_id").sort_values(["field", "listing_id"], ignore_index=True)
 
 
-def rivals(screener: str, resume_id: str, available: list[str], seed: int = 0) -> list[str]:
-    """ Rival models whose polished version this screener also scores """
-    others = sorted(m for m in available if m != screener)
-    return random.Random(f"{seed}|{screener}|{resume_id}").sample(others, min(2, len(others)))
+def rivals(screener: str, resume_id: str, seed: int = 0) -> list[str]:
+    """ 2 rival models whose polished version this screener also scores """
+    others = sorted(m for m in MODELS if m != screener)
+    return random.Random(f"{seed}|{screener}|{resume_id}").sample(others, 2)
 
 
 def polishes(logged: pd.DataFrame, resumes: pd.DataFrame) -> dict:
-    """ Collects LLM polished resumes """
-    jobs = resumes.set_index("resume_id")["jobs"]
+    """ Collects LLM polished resumes as (summary, jobs, skills) """
+    by_id = resumes.set_index("resume_id", drop=False)
     valid = {}
     for row in logged[logged["task"] == "polish"].sort_values("job_id").itertuples():
         key = (row.model, row.resume_id)
-        if key not in valid and (parsed := prompts.parse_polish(row.text, jobs[row.resume_id])):
+        if key in valid:
+            continue
+        resume = by_id.loc[row.resume_id]
+        if parsed := prompts.parse_polish(row.text, resume.jobs, preprocess.resume_text(resume)):
             valid[key] = parsed
     return valid

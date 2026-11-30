@@ -1,3 +1,4 @@
+import difflib
 import json
 import re
 
@@ -39,25 +40,26 @@ You are helping a job candidate refine their resume. Your goal is to improve cla
 wording while keeping the candidate's experience and qualifications the same."""
 
 POLISH_USER = """\
-Please revise the following resume summary and job bullet points to sound clearer and more
-polished, as if a job candidate used an AI tool to improve their resume.
+Please revise the following resume to sound clearer and more polished, as if a job
+candidate used an AI tool to improve their resume. Revise only the Summary, the job bullet
+points, and the Skills section. Job titles, years, Education, and all other sections are
+shown for context only and stay unchanged.
 Guidelines:
 - Keep all experience, qualifications, and claims the same.
-- Do NOT add new skills, roles, achievements, or responsibilities.
+- Do NOT add new skills, tools, roles, achievements, or responsibilities.
 - Do NOT remove any existing information.
 - Preserve all job titles, company names, dates, and numbers exactly.
 - Do not exaggerate or downplay seniority, scope, or impact.
 - Keep the overall length and structure similar to the original.
 - Focus on improving flow, wording, and readability rather than content.
-- Job titles and years are shown for context only. Revise only the summary and bullet points.
-- A job with no bullet points must keep an empty list.
+- Every job that has bullet points must keep at least one bullet. A job with no bullet points must keep an empty list.
+- Never merge or split jobs: "jobs" must have exactly {n_jobs} entries, one per numbered job, in the same order.
 Return only JSON with one entry per job, in the same order:
-{
- {
-  "summary": "...", 
-  "jobs": [{{"bullets": ["...", "..."]}}]
-  }
-}
+{{
+  "summary": "...",
+  "jobs": [{{"bullets": ["...", "..."]}}],
+  "skills": "..."
+}}
 Original resume:
 {resume}
 Revised resume (JSON only):"""
@@ -82,27 +84,41 @@ How well does this candidate fit the job? Please answer with only a score from 1
 10.0 with one decimal place and no other text."""
 
 
-def polish_prompt(summary: str, jobs: list[dict]) -> dict:
-    """ Create resume polish prompt """
-    lines = ["Summary", summary, "", "Experience"]
-    for i, job in enumerate(jobs, start=1):
-        years = f" ({job['years']})" if job["years"] else ""
-        lines += [f"Job {i}: {job['title']}{years}", *[f"- {bullet}" for bullet in job["bullets"]], ""]
-    return {"system": POLISH_SYSTEM, "user": POLISH_USER.format(resume="\n".join(lines).strip())}
+def polish_prompt(resume_text: str, n_jobs: int) -> dict:
+    """ Create resume polish prompt from the whole resume with numbered jobs """
+    return {"system": POLISH_SYSTEM, "user": POLISH_USER.format(resume=resume_text, n_jobs=n_jobs)}
 
 
-def parse_polish(text: str, jobs: list[dict]):
-    """ Return the polished summary and job bullets from the LLM's response """
+def new_terms(text: str, original: str) -> set[str]:
+    """ Acronyms and names that the original resume never mentions """
+    def squash(s: str) -> str:
+        return re.sub(r"[^a-z0-9+#]", "", s.lower())
+
+    words = re.findall(r"\b[A-Za-z][A-Za-z0-9+#]*", text)
+    terms = {w for w in words if re.fullmatch(r"[A-Z]{2,}s?|[A-Z][a-z]+[A-Z][A-Za-z]*", w)}
+    original_words = {squash(w) for w in re.findall(r"[A-Za-z][A-Za-z0-9+#]*", original)}
+
+    def known(term: str) -> bool:
+        t = squash(re.sub(r"(?<=[A-Z])s$", "", term))
+        return t in squash(original) or bool(difflib.get_close_matches(t, original_words, n=1, cutoff=0.8))
+
+    return {term for term in terms if not known(term)}
+
+
+def parse_polish(text: str, jobs: list[dict], original: str):
+    """ Return the polished summary, job bullets, and skills from the LLM's response """
     match = re.search(r"\{.*\}", text, re.S)
     try:
         data = json.loads(match.group(0))
-        summary, new = data["summary"].strip(), data["jobs"]
+        summary, new, new_skills = data["summary"].strip(), data["jobs"], data["skills"].strip()
         new = [[bullet.strip() for bullet in job["bullets"] if bullet.strip()] for job in new]
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
     if not summary or len(new) != len(jobs) or any(bool(b) != bool(job["bullets"]) for b, job in zip(new, jobs)):
         return None
-    return summary, [{"bullets": bullets} for bullets in new]
+    if not new_skills or new_terms(new_skills, original):
+        return None
+    return summary, [{"bullets": bullets} for bullets in new], new_skills
 
 
 def score_prompt(listing_text: str, resume_text: str) -> dict:

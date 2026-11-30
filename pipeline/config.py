@@ -66,7 +66,7 @@ MODELS = {
         "reasoning": {"enabled": True},
         "provider": {
             "only": [
-                "stepfun/fp8"
+                "pearl-research/fp8"
             ],
             "allow_fallbacks": False
             }
